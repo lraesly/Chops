@@ -71,13 +71,14 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The recorder drives the preview element itself, so it can count the frames the
+  // camera actually delivers; no element is mounted while a take is being reviewed
+  const { attachPreview } = recorder;
   useEffect(() => {
-    const el = previewRef.current;
-    if (!el) return;
-    // WebKit won't restart playback on its own when srcObject is swapped
-    el.srcObject = recorder.stream;
-    if (recorder.stream) el.play().catch(() => {});
-  }, [recorder.stream, take]);
+    if (take) return undefined;
+    attachPreview(previewRef.current);
+    return () => attachPreview(null);
+  }, [attachPreview, recorder.stream, take]);
 
   useEffect(() => () => takeUrl && URL.revokeObjectURL(takeUrl), [takeUrl]);
 
@@ -148,6 +149,22 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   };
 
   const isCountingIn = countInBeat !== null;
+  const cameraLive = recorder.cameraStatus === 'live';
+  const cameraName = recorder.cameraLabel || 'The camera';
+
+  // What to say about the camera, if anything: nothing while it is live, a warning
+  // while a take carries on without it, and a prompt to sort it out otherwise
+  let cameraMessage = null;
+  if (take) {
+    if (take.videoLostAt !== null && take.videoLostAt !== undefined) {
+      cameraMessage = `${cameraName} stopped sending video at ${formatTime(take.videoLostAt)}, so this take is audio only from that point.`;
+    }
+  } else if (isRecording && recorder.videoLostAt !== null) {
+    cameraMessage = `${cameraName} stopped sending video at ${formatTime(recorder.videoLostAt)}. The rest of this take is audio only; stop and record again if you need the video.`;
+  } else if (recorder.cameraStatus === 'silent' || recorder.cameraStatus === 'ended') {
+    cameraMessage = `No video is coming from ${cameraName}. It is connected but not sending pictures: unplug and reconnect it (for a display camera, the display), or pick another camera, then try again.`;
+  }
+  const cameraNeedsRetry = !take && !isRecording && (recorder.cameraStatus === 'silent' || recorder.cameraStatus === 'ended');
 
   const handleToggleRecording = () => {
     if (take) return;
@@ -156,7 +173,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     } else if (isRecording) {
       cancelCountIn();
       handleStop();
-    } else {
+    } else if (cameraLive) {
       startCountIn();
     }
   };
@@ -300,6 +317,21 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
           </div>
         )}
 
+        {cameraMessage && (
+          <div className="flex items-start gap-2 p-3 mb-3 shrink-0 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-200 text-sm">
+            <AlertCircle size={18} className="shrink-0 mt-0.5" />
+            <span className="flex-1">{cameraMessage}</span>
+            {cameraNeedsRetry && (
+              <button
+                onClick={() => recorder.startPreview()}
+                className="shrink-0 px-3 py-1 rounded-lg bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-100 hover:bg-amber-300 dark:hover:bg-amber-700 transition-colors"
+              >
+                Try again
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="relative flex-1 min-h-[160px] bg-black rounded-xl overflow-hidden mb-3">
           {take ? (
             takeUrl && <video src={takeUrl} controls playsInline className="absolute inset-0 w-full h-full object-contain" />
@@ -402,14 +434,14 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
             <div className="flex gap-2">
               <button
                 onClick={handleToggleRecording}
-                disabled={!recorder.stream}
+                disabled={!isRecording && !isCountingIn && !cameraLive}
                 className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-white transition-colors disabled:opacity-50 ${
                   isRecording || isCountingIn ? 'bg-gray-700 hover:bg-gray-800' : 'bg-red-500 hover:bg-red-600'
                 }`}
               >
                 {isRecording || isCountingIn ? <Square size={18} /> : <Circle size={18} fill="currentColor" />}
-                {isRecording ? 'Stop' : isCountingIn ? 'Cancel' : 'Record'}
-                <span className="text-xs opacity-70 ml-1">(Space)</span>
+                {isRecording ? 'Stop' : isCountingIn ? 'Cancel' : cameraLive ? 'Record' : cameraNeedsRetry ? 'No video' : 'Waiting for camera…'}
+                {(isRecording || isCountingIn || cameraLive) && <span className="text-xs opacity-70 ml-1">(Space)</span>}
               </button>
               {isRecording && (
                 <button

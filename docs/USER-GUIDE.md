@@ -112,6 +112,7 @@ Once a session has started, click the **video camera** on the timer card (or pre
 - **Camera** and **Audio input** choose your devices. Chops remembers them.
 - The **level meter** shows your audio. Aim for green and yellow; red means you're close to clipping.
 - Audio is recorded in stereo and untouched, exactly as your input sends it.
+- **Record** stays off (**Waiting for camera…**) until the camera is actually sending pictures, which normally takes under a second. If **No video is coming from…** appears instead, the camera opened but isn't delivering frames: unplug and reconnect it (for a display's built-in camera, the display), or pick another camera, then click **Try again**.
 
 The first time, macOS asks for camera and microphone access.
 
@@ -123,6 +124,8 @@ The first time, macOS asks for camera and microphone access.
 - **Esc** closes the window when you're not recording.
 
 The video is written to disk as you record, so a long take doesn't fill up memory.
+
+If the camera stops sending video during a take, a warning says at what time it stopped. The take carries on as audio only from that point, so stop and record again if you need the video; the warning is repeated on the save screen.
 
 ### Review and save
 
