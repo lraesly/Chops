@@ -62,7 +62,7 @@ const guide = [
   },
   {
     title: 'Recording video',
-    body: 'Click the camera or press V. Pick a camera and audio input (for example a Loopback device carrying your rig and backing track), check the level meter, and set a count-in. Record stays off until the camera is sending pictures; if "No video is coming from…" appears, reconnect the camera (or the display it is built into), or pick another one, and Try again. Space records and stops, P pauses. After stopping, name the take and Save; tick "Open in default video app" to trim it straight away. Videos are saved to the Video Folder set in Settings.',
+    body: 'Click the camera or press V. Pick a camera and audio input (for example a Loopback device carrying your rig and backing track), check the level meter, and set a count-in. Record stays off until the camera is sending pictures; if "No video is coming from…" appears, reconnect the camera (or the display it is built into), or pick another one, and Try again. Space records and stops, P pauses, and the trash icon next to Pause discards the take and starts over. After stopping, name the take and Save; tick "Open in default video app" to trim it straight away. Videos are saved to the Video Folder set in Settings.',
   },
   {
     title: 'Metronome',

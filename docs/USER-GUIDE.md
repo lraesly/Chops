@@ -121,6 +121,7 @@ The first time, macOS asks for camera and microphone access.
 - **Record** (or **Space** / **R**) starts recording. Press it again to stop.
 - **Count-in** plays 1 or 2 bars of clicks first, with large beat numbers on screen (beat 1 in red). Set the tempo in the **at … BPM** box; this also sets the metronome. Choose **Off** to start immediately. Recording actually starts one beat before the count-in ends, so your first note isn't clipped. Pressing Record during the count-in cancels it.
 - **Pause** (or **P**) pauses the take; **Resume** carries on in the same file. The timer in the corner shows recorded time and doesn't count pauses.
+- The **trash icon** next to Pause discards the take and starts over in one click: it stops, moves the file to the Trash, and records again, with the count-in if you have one set.
 - **Esc** closes the window when you're not recording.
 
 The video is written to disk as you record, so a long take doesn't fill up memory.

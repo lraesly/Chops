@@ -61,7 +61,9 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   const [countInBars, setCountInBars] = useState(loadCountInBars);
   const [openOnSave, setOpenOnSave] = useState(loadOpenOnSave);
   const [countInBeat, setCountInBeat] = useState(null); // 1-based beat shown during the count-in
+  const [isRestarting, setIsRestarting] = useState(false);
   const countInRef = useRef(null);
+  const stoppingRef = useRef(false); // a stop or restart is in flight; ignore the controls until it lands
   const previewRef = useRef(null);
   const { startPreview, startRecording, stopRecording, pauseRecording, resumeRecording, isRecording, isPaused } = recorder;
   const bpm = metronome?.bpm || 120;
@@ -83,7 +85,10 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   useEffect(() => () => takeUrl && URL.revokeObjectURL(takeUrl), [takeUrl]);
 
   const handleStop = async () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
     const result = await stopRecording();
+    stoppingRef.current = false;
     if (!result) return;
     setTake(result);
     if (result.writeError) {
@@ -148,6 +153,29 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     setCountInBeat(0);
   };
 
+  // Stop, trash the take and record again (count-in included) in one go. The old file
+  // goes first: names only carry seconds, so a quick restart could reuse its name.
+  const handleRestart = async () => {
+    if (!isRecording || stoppingRef.current) return;
+    stoppingRef.current = true;
+    setIsRestarting(true);
+    setTakeError(null);
+    cancelCountIn();
+    const discarded = await stopRecording();
+    if (discarded) {
+      try {
+        await trashFile(discarded.filePath);
+      } catch (err) {
+        console.error('Error deleting discarded take:', err);
+        setTakeError(`The discarded take could not be moved to the Trash: ${discarded.filePath}`);
+      }
+    }
+    stoppingRef.current = false;
+    setIsRestarting(false);
+    // Without a live camera there is nothing to record; the camera message says why
+    if (cameraLive) startCountIn();
+  };
+
   const isCountingIn = countInBeat !== null;
   const cameraLive = recorder.cameraStatus === 'live';
   const cameraName = recorder.cameraLabel || 'The camera';
@@ -167,7 +195,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   const cameraNeedsRetry = !take && !isRecording && (recorder.cameraStatus === 'silent' || recorder.cameraStatus === 'ended');
 
   const handleToggleRecording = () => {
-    if (take) return;
+    if (take || stoppingRef.current) return;
     if (isCountingIn && !isRecording) {
       cancelCountIn();
     } else if (isRecording) {
@@ -179,7 +207,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   };
 
   const handleTogglePause = () => {
-    if (!isRecording || isCountingIn) return;
+    if (!isRecording || isCountingIn || stoppingRef.current) return;
     if (isPaused) {
       resumeRecording();
     } else {
@@ -213,7 +241,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.repeat) handleTogglePause();
-      } else if (e.key === 'Escape' && !isRecording && !isCountingIn) {
+      } else if (e.key === 'Escape' && !isRecording && !isCountingIn && !isRestarting) {
         e.stopImmediatePropagation();
         closeNow();
       }
@@ -283,7 +311,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   };
 
   const handleClose = () => {
-    if (isRecording) return;
+    if (isRecording || isRestarting) return;
     cancelCountIn();
     if (take) {
       setConfirmClose(true);
@@ -302,7 +330,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
           </h3>
           <button
             onClick={handleClose}
-            disabled={isRecording || isCountingIn}
+            disabled={isRecording || isCountingIn || isRestarting}
             className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded disabled:opacity-30"
             title={isRecording ? 'Stop recording first' : 'Close'}
           >
@@ -369,7 +397,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
                 <select
                   className={`${selectClass} mt-1`}
                   value={recorder.cameraId}
-                  disabled={isRecording || isCountingIn}
+                  disabled={isRecording || isCountingIn || isRestarting}
                   onChange={(e) => recorder.selectCamera(e.target.value)}
                 >
                   {recorder.cameras.map((d) => (
@@ -382,7 +410,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
                 <select
                   className={`${selectClass} mt-1`}
                   value={recorder.audioInputId}
-                  disabled={isRecording || isCountingIn}
+                  disabled={isRecording || isCountingIn || isRestarting}
                   onChange={(e) => recorder.selectAudioInput(e.target.value)}
                 >
                   {recorder.audioInputs.map((d) => (
@@ -400,7 +428,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
                 <select
                   className={`${selectClass} w-auto`}
                   value={countInBars}
-                  disabled={isRecording || isCountingIn}
+                  disabled={isRecording || isCountingIn || isRestarting}
                   onChange={(e) => {
                     const bars = parseInt(e.target.value, 10);
                     setCountInBars(bars);
@@ -420,7 +448,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
                     min={30}
                     max={300}
                     value={bpm}
-                    disabled={isRecording || isCountingIn}
+                    disabled={isRecording || isCountingIn || isRestarting}
                     onChange={(e) => {
                       const value = parseInt(e.target.value, 10);
                       if (value >= 30 && value <= 300) metronome.setBpm(value);
@@ -434,7 +462,7 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
             <div className="flex gap-2">
               <button
                 onClick={handleToggleRecording}
-                disabled={!isRecording && !isCountingIn && !cameraLive}
+                disabled={isRestarting || (!isRecording && !isCountingIn && !cameraLive)}
                 className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-white transition-colors disabled:opacity-50 ${
                   isRecording || isCountingIn ? 'bg-gray-700 hover:bg-gray-800' : 'bg-red-500 hover:bg-red-600'
                 }`}
@@ -446,12 +474,23 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
               {isRecording && (
                 <button
                   onClick={handleTogglePause}
-                  disabled={isCountingIn}
+                  disabled={isCountingIn || isRestarting}
                   className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
                 >
                   {isPaused ? <Play size={18} /> : <Pause size={18} />}
                   {isPaused ? 'Resume' : 'Pause'}
                   <span className="text-xs opacity-70 ml-1">(P)</span>
+                </button>
+              )}
+              {isRecording && (
+                <button
+                  onClick={handleRestart}
+                  disabled={isRestarting}
+                  className="px-4 py-3 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50"
+                  title="Discard this take and start over"
+                  aria-label="Discard this take and start over"
+                >
+                  <Trash2 size={18} />
                 </button>
               )}
             </div>
