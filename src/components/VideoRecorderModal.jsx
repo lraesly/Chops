@@ -7,6 +7,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 
 const COUNT_IN_KEY = 'chops_videoCountInBars';
 const BEATS_PER_BAR = 4;
+// How long "Take deleted" stays up before a restarted take begins
+const RESTART_NOTICE_MS = 2000;
 
 function loadCountInBars() {
   try {
@@ -62,7 +64,9 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
   const [openOnSave, setOpenOnSave] = useState(loadOpenOnSave);
   const [countInBeat, setCountInBeat] = useState(null); // 1-based beat shown during the count-in
   const [isRestarting, setIsRestarting] = useState(false);
+  const [restartNotice, setRestartNotice] = useState(false); // "Take deleted" is showing; a new take follows
   const countInRef = useRef(null);
+  const startNextTakeRef = useRef(null);
   const stoppingRef = useRef(false); // a stop or restart is in flight; ignore the controls until it lands
   const previewRef = useRef(null);
   const { startPreview, startRecording, stopRecording, pauseRecording, resumeRecording, isRecording, isPaused } = recorder;
@@ -106,12 +110,37 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     const countIn = countInRef.current;
     if (!countIn) return;
     countIn.timeouts.forEach(clearTimeout);
-    countIn.context.close().catch(() => {});
+    countIn.context?.close().catch(() => {});
+    countIn.unsubscribe?.();
     countInRef.current = null;
     setCountInBeat(null);
+    setRestartNotice(false);
   };
 
   useEffect(() => cancelCountIn, []);
+
+  // Counts along with a metronome that is already running instead of adding a second
+  // set of clicks. As with the clicked count-in, recording starts on the last beat.
+  const followMetronome = (totalBeats) => {
+    let beat = 0;
+    const unsubscribe = metronome.onBeat(() => {
+      beat += 1;
+      if (beat > totalBeats) {
+        cancelCountIn();
+        return;
+      }
+      setCountInBeat(((beat - 1) % BEATS_PER_BAR) + 1);
+      if (beat === totalBeats) startRecording();
+    });
+    countInRef.current = { timeouts: [], unsubscribe };
+    setCountInBeat(0);
+  };
+
+  // If the metronome stops, a count-in following it would wait forever
+  const metronomePlaying = Boolean(metronome?.isPlaying);
+  useEffect(() => {
+    if (!metronomePlaying && countInRef.current?.unsubscribe) cancelCountIn();
+  }, [metronomePlaying]);
 
   // Clicks out the count-in, then records. The recorder starts one beat early so
   // the downbeat isn't clipped while MediaRecorder spins up.
@@ -119,6 +148,10 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     const totalBeats = countInBars * BEATS_PER_BAR;
     if (totalBeats === 0) {
       startRecording();
+      return;
+    }
+    if (metronomePlaying) {
+      followMetronome(totalBeats);
       return;
     }
     const context = new (window.AudioContext || window.webkitAudioContext)();
@@ -153,6 +186,18 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     setCountInBeat(0);
   };
 
+  // Says the take is gone and leaves a moment to get ready, then starts the next one.
+  // Counts as part of the count-in, so the same button (and Space) cancels it.
+  const startAfterNotice = () => {
+    const timeout = setTimeout(() => {
+      cancelCountIn();
+      startNextTakeRef.current();
+    }, RESTART_NOTICE_MS);
+    countInRef.current = { timeouts: [timeout] };
+    setCountInBeat(0);
+    setRestartNotice(true);
+  };
+
   // Stop, trash the take and record again (count-in included) in one go. The old file
   // goes first: names only carry seconds, so a quick restart could reuse its name.
   const handleRestart = async () => {
@@ -173,12 +218,19 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
     stoppingRef.current = false;
     setIsRestarting(false);
     // Without a live camera there is nothing to record; the camera message says why
-    if (cameraLive) startCountIn();
+    if (cameraLive) startAfterNotice();
   };
 
   const isCountingIn = countInBeat !== null;
   const cameraLive = recorder.cameraStatus === 'live';
   const cameraName = recorder.cameraLabel || 'The camera';
+
+  // Read when the notice ends, so a metronome or camera change meanwhile is respected
+  useEffect(() => {
+    startNextTakeRef.current = () => {
+      if (cameraLive) startCountIn();
+    };
+  });
 
   // What to say about the camera, if anything: nothing while it is live, a warning
   // while a take carries on without it, and a prompt to sort it out otherwise
@@ -375,6 +427,13 @@ export function VideoRecorderModal({ onClose, onSaveRecording, sessionInstanceId
               )}
               {formatTime(recorder.elapsed)}
               {isPaused && <span className="text-yellow-400 font-sans text-xs">Paused</span>}
+            </div>
+          )}
+          {restartNotice && (
+            <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-white pointer-events-none">
+              <Trash2 size={40} />
+              <span className="text-3xl font-bold">{takeError ? 'Starting over' : 'Take deleted'}</span>
+              <span className="text-lg">Get ready for a new take…</span>
             </div>
           )}
           {isCountingIn && countInBeat > 0 && (
